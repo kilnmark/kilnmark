@@ -1,0 +1,19 @@
+# Kilnmark dogfoods itself. See internal/config for the schema.
+version: 1
+
+checks:
+  test:
+    executor: host
+    run: [go, test, ./...]
+    env: [GOFLAGS]
+    toolchain:
+      - [go, version]
+
+  vet:
+    executor: host
+    run: [go, vet, ./...]
+    toolchain:
+      - [go, version]
+
+# Checks the pre-push hook requires a valid proof for (default: all).
+prePush: [test, vet]
