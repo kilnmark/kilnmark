@@ -135,3 +135,37 @@ func checkEnvelope(ctx context.Context, o VerifyOptions, checkDigest string, env
 	}
 	return nil, "signature rejected: " + sigErrs[0]
 }
+
+// findProof returns a valid, passing proof for check on tree whose full key
+// equals keyDigest, or nil. Used by Prove to skip work that is already done.
+func findProof(ctx context.Context, st store.Store, v sign.Verifier, tree, check, keyDigest string) (*Accepted, error) {
+	envs, err := st.Get(ctx, tree)
+	if err != nil {
+		return nil, err
+	}
+	for _, env := range envs {
+		payload, err := env.DecodePayload()
+		if err != nil || env.PayloadType != attest.PayloadType {
+			continue
+		}
+		var stmt attest.Statement
+		if json.Unmarshal(payload, &stmt) != nil || stmt.PredicateType != attest.PredicateType {
+			continue
+		}
+		p := stmt.Predicate
+		if t, ok := stmt.Tree(); !ok || t != tree || p.Check.Name != check || p.Key != keyDigest || !p.Outcome.Passed {
+			continue
+		}
+		pae := attest.PAE(env.PayloadType, payload)
+		for _, s := range env.Signatures {
+			sig, err := base64.StdEncoding.DecodeString(s.Sig)
+			if err != nil {
+				continue
+			}
+			if principal, err := v.Verify(ctx, pae, sig); err == nil {
+				return &Accepted{SignedBy: principal, Executor: p.Executor.Kind, Trust: p.Executor.Trust, Key: p.Key}, nil
+			}
+		}
+	}
+	return nil, nil
+}

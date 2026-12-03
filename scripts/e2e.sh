@@ -43,6 +43,11 @@ echo "hello world" > hello.txt
 expect_ok "prove on dirty tree" "$KM" prove test
 expect_ok "verify working tree" "$KM" verify test
 
+note_lines() { git notes --ref=kilnmark show "$("$KM" verify --json test 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["tree"])')" | grep -c .; }
+"$KM" prove test 2>&1 | grep -q "already proven" && pass "re-prove of a proven tree is skipped" || die "re-prove was not skipped"
+expect_ok "prove --force re-runs" "$KM" prove --force test
+[ "$(note_lines)" = 1 ] && pass "re-proving replaces the old proof (note has 1 line)" || die "note has $(note_lines) lines, want 1"
+
 echo "== 2. commit, push code and notes"
 git add hello.txt && git commit -q -m "hello"
 expect_ok "proof applies to the commit (same tree)" "$KM" verify --rev HEAD test

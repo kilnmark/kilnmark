@@ -47,21 +47,29 @@ type ProveOptions struct {
 	Store  store.Store
 	// Output receives the check's combined output as it runs.
 	Output io.Writer
+	// Verifier, when set, lets Prove skip a check that already has a valid
+	// proof for the exact same key. Nil means always run.
+	Verifier sign.Verifier
+	// Force runs the check even if a matching proof exists.
+	Force bool
 }
 
 // ProveResult summarizes one prove run.
 type ProveResult struct {
-	Tree      string        `json:"tree"`
-	Check     string        `json:"check"`
-	Key       string        `json:"key"`
-	Executor  string        `json:"executor"`
-	Trust     string        `json:"trust"`
-	Passed    bool          `json:"passed"`
-	ExitCode  int           `json:"exitCode"`
-	Duration  time.Duration `json:"durationNs"`
-	Recorded  bool          `json:"recorded"`
-	SignedBy  string        `json:"signedBy,omitempty"`
-	LogDigest string        `json:"logDigest"`
+	Tree     string        `json:"tree"`
+	Check    string        `json:"check"`
+	Key      string        `json:"key"`
+	Executor string        `json:"executor"`
+	Trust    string        `json:"trust"`
+	Passed   bool          `json:"passed"`
+	ExitCode int           `json:"exitCode"`
+	Duration time.Duration `json:"durationNs"`
+	Recorded bool          `json:"recorded"`
+	// Skipped means an existing proof already covers this exact key; the
+	// fields describe that proof and nothing was run.
+	Skipped   bool   `json:"skipped,omitempty"`
+	SignedBy  string `json:"signedBy,omitempty"`
+	LogDigest string `json:"logDigest"`
 }
 
 // Prove runs one check against tree and, if it passes, records a signed
@@ -83,6 +91,21 @@ func Prove(ctx context.Context, o ProveOptions) (*ProveResult, error) {
 	k := key.Key{
 		Tree: o.Tree, Check: o.Check, CheckDigest: chk.Digest(),
 		Executor: ex.Kind(), ExecutorID: execID, EnvDigest: envDigest,
+	}
+
+	if o.Verifier != nil && !o.Force {
+		existing, err := findProof(ctx, o.Store, o.Verifier, o.Tree, o.Check, k.Digest())
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return &ProveResult{
+				Tree: o.Tree, Check: o.Check, Key: k.Digest(),
+				Executor: existing.Executor, Trust: existing.Trust,
+				Passed: true, Recorded: true, Skipped: true,
+				SignedBy: existing.SignedBy,
+			}, nil
+		}
 	}
 
 	scratch, err := os.MkdirTemp("", "kilnmark-run-")
