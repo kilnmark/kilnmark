@@ -1,0 +1,43 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # Kilnmark gates its own releases: the tagged commit must be on main and
+      # carry valid proofs signed by a key in main's allowed_signers.
+      - name: Build kilnmark from the tagged source
+        run: go build -o "$RUNNER_TEMP/kilnmark" ./cmd/kilnmark
+
+      - name: Fetch proofs
+        run: git fetch --no-tags origin "+refs/notes/kilnmark:refs/notes/kilnmark"
+
+      - name: Check the tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Verify proofs for the tagged commit
+        run: |
+          "$RUNNER_TEMP/kilnmark" verify --rev "$GITHUB_SHA" --trust-ref origin/main
+
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

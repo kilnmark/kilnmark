@@ -10,10 +10,19 @@ Random re-checks on clean runners keep everyone honest.
 
 Status: **pre-alpha**, M1 proof of concept. See the design charter in the Kleron wiki (`design/charter`).
 
+## Install
+
+```sh
+go install kilnmark.dev/kilnmark/cmd/kilnmark@latest
+```
+
+Or download a prebuilt binary for Linux, macOS or Windows from
+[GitHub Releases](https://github.com/kilnmark/kilnmark/releases) and check it against
+`checksums.txt`. Optionally symlink it as `km`.
+
 ## Quick start
 
 ```sh
-make build                      # bin/kilnmark, plus the bin/km alias
 km init                         # kilnmark.yaml + .kilnmark/allowed_signers (your git SSH signing key)
 git add kilnmark.yaml .kilnmark && git commit -s -m "Add kilnmark"
 km prove                        # run checks, record signed proofs for passing ones

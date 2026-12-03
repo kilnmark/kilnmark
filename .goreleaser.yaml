@@ -1,0 +1,49 @@
+# Release builds: static binaries for every platform plus checksums.
+# Runs from .github/workflows/release.yml on a v* tag, after Kilnmark has
+# verified that the tagged commit carries valid proofs.
+version: 2
+
+project_name: kilnmark
+
+builds:
+  - id: kilnmark
+    main: ./cmd/kilnmark
+    binary: kilnmark
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X kilnmark.dev/kilnmark/internal/version.Version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    # Reproducible: binaries don't depend on when or where they were built.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: kilnmark
+    ids: [kilnmark]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  use: git
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge "
+
+release:
+  # v0.x tags are published as pre-releases.
+  prerelease: auto
