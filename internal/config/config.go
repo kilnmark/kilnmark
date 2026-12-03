@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -28,8 +29,10 @@ const (
 
 // File is the parsed kilnmark.yaml.
 type File struct {
-	Version int              `yaml:"version"`
-	Checks  map[string]Check `yaml:"checks"`
+	Version int `yaml:"version"`
+	// Deps declares dependency sets that checks opt into with uses.
+	Deps   map[string]DepSet `yaml:"deps,omitempty"`
+	Checks map[string]Check  `yaml:"checks"`
 	// PrePush lists the checks the pre-push hook requires. Empty means all.
 	PrePush []string `yaml:"prePush"`
 }
@@ -48,6 +51,9 @@ type Check struct {
 	// Toolchain lists probe commands (e.g. [go, version]) whose output
 	// identifies the host toolchain. Host executor only.
 	Toolchain [][]string `yaml:"toolchain,omitempty"`
+	// Uses names the dependency sets (under deps:) fetched and materialized
+	// before the check runs.
+	Uses []string `yaml:"uses,omitempty"`
 }
 
 var (
@@ -73,13 +79,28 @@ func Parse(data []byte) (*File, error) {
 	if len(f.Checks) == 0 {
 		return nil, fmt.Errorf("%s: no checks defined", FileName)
 	}
-	for name, c := range f.Checks {
+	for _, name := range slices.Sorted(maps.Keys(f.Deps)) {
+		d := f.Deps[name]
+		if !checkNameRE.MatchString(name) {
+			return nil, fmt.Errorf("%s: invalid dependency set name %q (use lowercase letters, digits, '.', '_', '-')", FileName, name)
+		}
+		norm, err := d.normalize()
+		if err != nil {
+			return nil, fmt.Errorf("%s: deps %q: %w", FileName, name, err)
+		}
+		f.Deps[name] = norm
+	}
+	for _, name := range f.Names() {
+		c := f.Checks[name]
 		norm, err := c.normalize()
 		if err != nil {
 			return nil, fmt.Errorf("%s: check %q: %w", FileName, name, err)
 		}
 		if !checkNameRE.MatchString(name) {
 			return nil, fmt.Errorf("%s: invalid check name %q (use lowercase letters, digits, '.', '_', '-')", FileName, name)
+		}
+		if err := validateUses(norm, f.Deps); err != nil {
+			return nil, fmt.Errorf("%s: check %q: %w", FileName, name, err)
 		}
 		f.Checks[name] = norm
 	}
@@ -152,12 +173,20 @@ func (c Check) normalize() (Check, error) {
 	if len(c.Toolchain) == 0 {
 		c.Toolchain = nil
 	}
+	for _, u := range c.Uses {
+		if u == "" {
+			return c, errors.New("uses: empty dependency set name")
+		}
+	}
+	c.Uses = canonNames(c.Uses) // order-free: materialization rejects overlaps
 	return c, nil
 }
 
 // Digest returns the content digest of the check's normalized definition.
 // It covers everything that defines *what* is run, but not environment
-// values (see CaptureEnv) or the host toolchain identity.
+// values (see CaptureEnv) or the host toolchain identity. Uses is included
+// only when non-empty, so checks without deps keep their pre-deps digests and
+// existing proofs stay valid.
 func (c Check) Digest() string {
 	canon := struct {
 		V         string     `json:"v"`
@@ -166,7 +195,8 @@ func (c Check) Digest() string {
 		Image     string     `json:"image"`
 		Env       []string   `json:"env"`
 		Toolchain [][]string `json:"toolchain"`
-	}{"kilnmark/check/v1", c.Executor, c.Run, c.Image, c.Env, c.Toolchain}
+		Uses      []string   `json:"uses,omitempty"`
+	}{"kilnmark/check/v1", c.Executor, c.Run, c.Image, c.Env, c.Toolchain, c.Uses}
 	b, err := json.Marshal(canon)
 	if err != nil {
 		panic(err) // only strings and slices: cannot fail
