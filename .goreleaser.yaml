@@ -45,5 +45,6 @@ changelog:
       - "^Merge "
 
 release:
-  # v0.x tags are published as pre-releases.
-  prerelease: auto
+  # Everything is a pre-release until 1.0. (`auto` would only catch
+  # suffixed versions such as v0.2.0-rc1, not plain v0.x tags.)
+  prerelease: "true"
